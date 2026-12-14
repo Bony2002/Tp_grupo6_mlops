@@ -1,0 +1,4 @@
+# Airflow itself is installed separately on EC2 with the constraints file, see infra/README.md
+pandas
+s3fs
+psycopg2-binary
