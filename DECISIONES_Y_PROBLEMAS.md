@@ -230,6 +230,18 @@ Single-AZ y `db.t4g.micro`.
 **Solución:** destildar esa opción (no hace falta para el TP) y crear la base sin cifrado ni métricas detalladas.
 **Pendiente:** el rol IAM para que la EC2 lea S3 puede chocar con la misma falta de permisos al crearlo.
 
+### P13 — La EC2 no tiene credenciales para S3 (2026-12-14)
+**Problema:** el pipeline corre en la EC2 y necesita leer y escribir el bucket `grupo-6-2026-adtech`. Las dos formas
+de darle permiso fallaron por falta de permisos del usuario del grupo:
+- crear un rol IAM para la instancia: `not authorized to perform iam:CreateRole`;
+- crear una access key propia: `not authorized to perform iam:CreateAccessKey`.
+El usuario ya tiene una access key creada por la cátedra, pero AWS solo muestra el secreto al crearla.
+**Solución elegida:** la de la clase ("4. Mundo Cloud", boto3 / aws cli): cargar esa access key con `aws configure`
+en la EC2 (aws cli instalada con `snap`, no con pip, para no chocar con las versiones que usa s3fs). pandas, s3fs y boto3
+la leen solos de `~/.aws/`, sin claves en el código.
+**Estado:** resuelto. El profesor nos pasó el secreto de esa access key y se cargó en la EC2 con `aws configure`.
+Al terminar la corrección hay que avisar a la cátedra o desactivarla, porque queda guardada en `~/.aws/credentials` de la EC2.
+
 ### Riesgos anticipados (todavía no ocurrieron)
 - **Arquitectura de la imagen:** las Mac con Apple Silicon construyen imágenes ARM; ECS corre x86 → error
   `exec format error`. Construir con `docker build --platform linux/amd64` (o construir en EC2).
