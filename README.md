@@ -8,6 +8,12 @@ S3 raw logs ──► FiltrarDatos ──► TopCTR ─────┐
                      └─────────► TopProduct ─┘
 ```
 
+## Live services (group 6)
+
+- API: https://gr-21a60ed503cd45d0bc8de86d2e4403ed.ecs.us-east-2.on.aws/docs
+  (e.g. `/recommendations/2WPF1NXECF3G6NUMWDO7/top_ctr`, `/history/2WPF1NXECF3G6NUMWDO7/`, `/stats/`)
+- Airflow: `http://<EC2 public DNS>:8080` (the DNS changes each time the instance is started; credentials sent privately)
+
 ## Repo layout & owners
 
 | Folder      | What                                              | Owner |

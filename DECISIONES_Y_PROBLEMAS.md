@@ -153,6 +153,15 @@ Con "My IP" habría que agregar la IP de cada uno.
 **Riesgo y cómo se cubre:** SSH igual exige el `.pem`; Airflow queda protegido solo por usuario y contraseña, así que se usa
 una contraseña fuerte. RDS sigue privada (D17): desde internet no se llega a la base.
 
+### D24 — Configuración del servicio de la API en ECS Express Mode (2026-12-14)
+**Decisión:** imagen construida en la EC2 (x86, igual que ECS) y subida a ECR (`grupo-6-2026-api:v1`); servicio
+`grupo-6-2026-api` con puerto 8000, health check `/health`, **0.25 vCPU / 0.5 GB** y **1 tarea como máximo**.
+Roles `ecsTaskExecutionRole` y `ecsInfrastructureRoleForExpressServices`, que ya existían en la cuenta.
+**Por qué:** la API solo hace consultas chicas; los valores por defecto (1 vCPU / 2 GB, hasta 20 tareas) cuestan varias
+veces más y cada tarea extra abre conexiones a una base `db.t4g.micro`.
+**Contraseña:** `PG_PASSWORD` va como variable de entorno del servicio, como en la clase. Lo más seguro sería
+Secrets Manager (ver `api/DEPLOY_AWS.md`), pero no hacía falta para el TP y el usuario del grupo tiene permisos limitados.
+
 ### Pendientes
 - [x] Contenido de `/stats/` (D20).
 - [x] `/history/`: desde la última fecha cargada (D16, D21).
@@ -241,6 +250,14 @@ en la EC2 (aws cli instalada con `snap`, no con pip, para no chocar con las vers
 la leen solos de `~/.aws/`, sin claves en el código.
 **Estado:** resuelto. El profesor nos pasó el secreto de esa access key y se cargó en la EC2 con `aws configure`.
 Al terminar la corrección hay que avisar a la cátedra o desactivarla, porque queda guardada en `~/.aws/credentials` de la EC2.
+
+### P14 — La API desplegada respondía 503 (2026-12-14)
+**Problema:** `/health` respondía bien pero `/ready` y las rutas de datos daban 503 (*Base de datos no disponible*).
+**Causa:** RDS solo aceptaba conexiones desde la EC2 (regla creada por *Connect to an EC2 compute resource*).
+**Solución:** en el security group de RDS (`rds-ec2-17`) se agregó una regla PostgreSQL 5432 cuyo origen es el security
+group de las tareas de ECS (`default-grupo-6-2026-api-…`). Se aplica al instante, sin redeploy.
+**Detalle:** el servicio tiene dos security groups. El del balanceador recibe las visitas de internet; el de las tareas
+es el que habla con RDS, y es el que va en la regla.
 
 ### Riesgos anticipados (todavía no ocurrieron)
 - **Arquitectura de la imagen:** las Mac con Apple Silicon construyen imágenes ARM; ECS corre x86 → error
