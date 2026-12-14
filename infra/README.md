@@ -60,7 +60,7 @@ Ver `api/DEPLOY_AWS.md`: imagen en ECR, servicio `grupo-6-2026-api`, puerto 8000
    curl $URL/ready                                            # 200; si da 503, ver P14 o RDS apagada
    curl $URL/stats/
    curl $URL/recommendations/2WPF1NXECF3G6NUMWDO7/top_ctr      # la fecha del JSON tiene que ser la de hoy
-   curl -sI $URL/stats | grep -i location                      # https:// (P15, requiere la imagen v2)
+   curl -sI $URL/stats | grep -i location                      # tiene que decir https:// (P15)
    ```
 6. Pasarle al corrector la URL de la API y la de Airflow (`http://<DNS público de la EC2>:8080`) con su usuario.
 

@@ -268,7 +268,8 @@ header `X-Forwarded-Proto: https`. uvicorn solo confía en ese header si viene d
 balanceador, lo ignora y arma la redirección con `http://`.
 **Solución:** en el `CMD` del `Dockerfile`, `--proxy-headers --forwarded-allow-ips "*"`. Es seguro porque al
 contenedor solo le llega tráfico a través del balanceador. Probado en local con el header: la redirección queda en
-`https://`. Hay que subir la imagen `v2` y actualizar el servicio (ver `api/DEPLOY_AWS.md`).
+`https://`. Se subió la imagen `v2` y se actualizó el servicio (ver `api/DEPLOY_AWS.md`); verificado en la URL pública
+el 14/12: `/stats` redirige a `https://` y `/stats` y `/history/<ADV>` sin barra responden.
 
 ### P16 — Medición: TopCTR con un solo día de datos (2026-12-14)
 **Observación (sobre los datos generados, del 8 al 14/12):** hay ~1,1 clicks por advertiser por día. El **31% de los
