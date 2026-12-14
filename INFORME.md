@@ -1,6 +1,6 @@
 # Informe — TP Final MLOps 2026 — Grupo 6
 
-**Integrantes:** COMPLETAR
+**Integrantes:** Luciana Skakovsky, Valentín Bonás, Juan Pablo Lebon
 
 Sistema de recomendación de productos para una empresa de AdTech: un pipeline nocturno calcula dos modelos
 (TopCTR y TopProduct) por advertiser y una API los sirve en tiempo real.
