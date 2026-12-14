@@ -11,7 +11,8 @@ Turn things off when not in use (RDS stop, EC2 stop, ECS service desired count 0
 Done the way the class slides show ("4. Mundo Cloud"). Region **us-east-2**.
 Create the EC2 instance first: RDS links to it while being created.
 - [ ] RDS → Create database → **Create with full configuration** (not the express option)
-- [ ] PostgreSQL, template **Free tier**, Single-AZ, `db.t4g.micro`
+- [ ] PostgreSQL, template **Sandbox** (the console's new name for Free tier, P11), Single-AZ, `db.t4g.micro`
+- [ ] Monitoring: untick *Collect detailed database and per-query metrics* (needs KMS permissions we don't have, P12)
 - [ ] Identifier `grupo-<N>-2026-rds`, master user `postgres`, self-managed password
 - [ ] Connectivity: **Connect to an EC2 compute resource** → pick the Airflow instance.
       This sets Public access = No and creates the SGs that let EC2 reach port 5432

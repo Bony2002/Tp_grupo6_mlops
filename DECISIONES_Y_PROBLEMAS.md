@@ -215,6 +215,21 @@ y un servidor local con `initdb -D .pgdata` + `pg_ctl -D .pgdata start` (`.pgdat
 Además se agregó un `healthcheck` a la base y `depends_on: condition: service_healthy`, porque `depends_on` solo
 espera a que arranque el contenedor, no a que Postgres acepte conexiones.
 
+### P11 — La consola de RDS ya no dice "Free tier" (2026-12-14)
+**Problema:** al crear la base, *Templates* ofrecía *Production*, *Dev/Test* y *Sandbox*; venía marcada *Production*,
+la más cara. La diapositiva de la clase muestra *Free tier*.
+**Solución:** elegir **Sandbox**, que tiene la misma descripción que el antiguo *Free tier*, y revisar después que queden
+Single-AZ y `db.t4g.micro`.
+
+### P12 — Errores de permisos en la cuenta compartida (2026-12-14)
+**Problema:** el usuario IAM del grupo (`grupo-6-2026`) tiene permisos limitados. La consola mostró errores rojos:
+- EC2: *not authorized to perform compute-optimizer:GetEnrollmentStatus*. Es un servicio opcional que sugiere tamaños;
+  no afecta a la instancia y se ignora.
+- RDS, sección Monitoring: *not authorized to perform kms:ListAliases*. Aparece al tildar
+  *Collect detailed database and per-query metrics*, que cifra esas métricas con una clave KMS.
+**Solución:** destildar esa opción (no hace falta para el TP) y crear la base sin cifrado ni métricas detalladas.
+**Pendiente:** el rol IAM para que la EC2 lea S3 puede chocar con la misma falta de permisos al crearlo.
+
 ### Riesgos anticipados (todavía no ocurrieron)
 - **Arquitectura de la imagen:** las Mac con Apple Silicon construyen imágenes ARM; ECS corre x86 → error
   `exec format error`. Construir con `docker build --platform linux/amd64` (o construir en EC2).
