@@ -1,45 +1,73 @@
-# AWS setup checklist
+# Infraestructura en AWS
 
-Fill in as you go — this becomes the "pasos y dificultades" part of the report.
-Turn things off when not in use (RDS stop, EC2 stop, ECS service desired count 0).
+Cómo quedó armado todo en la cuenta de la cátedra (región **us-east-2**), qué hacer el día de la corrección
+y qué apagar después. Las decisiones y problemas citados (D#, P#) están en `DECISIONES_Y_PROBLEMAS.md`.
 
-## S3
-- [ ] Create bucket `<bucket>`
-- [ ] `python data/generate_data.py && aws s3 cp data/local/raw/ s3://<bucket>/raw/ --recursive`
+```
+S3 grupo-6-2026-adtech ──► EC2 (Airflow) ──► RDS PostgreSQL (privada) ◄── ECS Express (API) ◄── internet (HTTPS)
+     raw/ filtered/ models/        DAG diario        adtech + airflow
+```
 
-## RDS (Postgres)
-Done the way the class slides show ("4. Mundo Cloud"). Region **us-east-2**.
-Create the EC2 instance first: RDS links to it while being created.
-- [ ] RDS → Create database → **Create with full configuration** (not the express option)
-- [ ] PostgreSQL, template **Sandbox** (the console's new name for Free tier, P11), Single-AZ, `db.t4g.micro`
-- [ ] Monitoring: untick *Collect detailed database and per-query metrics* (needs KMS permissions we don't have, P12)
-- [ ] Identifier `grupo-<N>-2026-rds`, master user `postgres`, self-managed password
-- [ ] Connectivity: **Connect to an EC2 compute resource** → pick the Airflow instance.
-      This sets Public access = No and creates the SGs that let EC2 reach port 5432
-- [ ] Additional configuration: initial database name `adtech`, backups off
-- [ ] Once the ECS service exists: in the RDS security group, allow 5432 from the ECS service's SG
-- [ ] From the EC2 instance (RDS is not public, so not from a laptop):
-      `PG_HOST=<endpoint> PG_USER=postgres PG_PASSWORD=... PG_DB=adtech python db/init_db.py`
-      → creates the `adtech` and `airflow` databases and the recommendations table
+## Cómo se armó
 
-## EC2 + Airflow
-- [ ] Launch t2.small (or t3.small) Ubuntu; attach an IAM role with S3 read/write on `<bucket>`
-- [ ] Add swap (2 GB RAM is tight for Airflow 3):
-      `sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile`
-- [ ] Install Airflow with the constraints file + `pip install -r pipeline/requirements.txt`
-- [ ] `airflow.cfg` → `[database] sql_alchemy_conn = postgresql+psycopg2://<user>:<pass>@<rds-host>/airflow`
-- [ ] Point `dags_folder` at `<repo>/pipeline/dags` (or symlink)
-- [ ] Export `PG_*` and `DATA_ROOT=s3://<bucket>` in the shell that starts Airflow
-- [ ] `airflow db migrate`, then start api-server / scheduler / dag-processor with `-D`
-- [ ] Security group: SSH (22) and Airflow (8080) from **Anywhere**, so the professor can check it (D23).
-      Use a strong Airflow password
+### S3
+- Bucket `grupo-6-2026-adtech`. Los CSV generados por `data/generate_data.py` se subieron a `raw/`:
+  `aws s3 cp data/local/raw/ s3://grupo-6-2026-adtech/raw/ --recursive`.
+- El pipeline escribe los resultados intermedios en `filtered/{ds}/` y `models/{ds}/` del mismo bucket.
 
-## ECS Express Mode (API)
-- [ ] Create ECR repo, `docker build -t <ecr-uri> api/ && docker push <ecr-uri>`
-      (on an Apple Silicon Mac: `docker build --platform linux/amd64 ...`)
-- [ ] Create Express Mode service from the image: container port **8000**, health check path `/health`
-      (step by step, with roles and network: `api/DEPLOY_AWS.md`)
-- [ ] Env vars: `PG_HOST=<rds-endpoint>, PG_PORT=5432, PG_DB=adtech, PG_USER, PG_PASSWORD,
-      PG_SSLMODE=require, API_DATE_POLICY=latest, APP_TIMEZONE=America/Buenos_Aires`
-- [ ] Check the public URL: `/health` (API up), `/ready` (API reaches RDS), `/docs`,
-      `/recommendations/<adv>/top_ctr`, `/history/<adv>/`, `/stats/`
+### EC2 (Airflow)
+- Instancia Ubuntu creada **antes** que la RDS, porque la RDS se conecta a ella al crearse (D17).
+- Security group: SSH (22) y Airflow (8080) abiertos a cualquier IP para que el profesor pueda entrar (D23).
+- Credenciales de S3: el usuario del grupo no puede crear roles IAM ni access keys (P13). Se cargó con
+  `aws configure` la access key que nos pasó la cátedra (aws cli instalada con `snap`).
+- Airflow 3 con su archivo de constraints + `pip install -r pipeline/requirements.txt`.
+  En `airflow.cfg`: `[database] sql_alchemy_conn = postgresql+psycopg2://<usuario>:<contraseña>@<endpoint RDS>/airflow`,
+  y `dags_folder` apuntando a `pipeline/dags` del repo. Después `airflow db migrate`.
+- Airflow lee las variables del pipeline del entorno, así que se exportan en la misma terminal antes de levantarlo:
+  `PG_HOST`, `PG_PORT`, `PG_DB=adtech`, `PG_USER`, `PG_PASSWORD`, `DATA_ROOT=s3://grupo-6-2026-adtech`.
+
+### RDS (PostgreSQL)
+- *Create with full configuration*, template **Sandbox** (el antiguo *Free tier*, P11), Single-AZ, `db.t4g.micro`,
+  backups apagados, sin métricas detalladas (piden permisos de KMS que no tenemos, P12).
+- **Connect to an EC2 compute resource** → la instancia de Airflow: deja la base privada y crea los security groups
+  para que la EC2 llegue al puerto 5432 (D17).
+- Desde la EC2, `python db/init_db.py` crea las bases `adtech` (recomendaciones) y `airflow` (metadatos de Airflow)
+  y la tabla de `db/schema.sql` (D18).
+- Para la API se agregó al security group de RDS (`rds-ec2-17`) una regla 5432 con origen el security group de las
+  tareas de ECS (P14).
+
+### ECS Express Mode (API)
+Ver `api/DEPLOY_AWS.md`: imagen en ECR, servicio `grupo-6-2026-api`, puerto 8000, health check `/health`,
+0.25 vCPU / 0.5 GB, 1 tarea (D24).
+
+## Día de la corrección (jueves 17/12)
+
+1. **Encender RDS** y esperar a que esté *Available*. (Una RDS detenida se vuelve a encender sola a los 7 días.)
+2. **Encender la EC2.** Su DNS público cambia cada vez que arranca: anotarlo para pasárselo al corrector.
+3. Entrar por SSH, **cargar las variables** de la sección EC2 (están guardadas en `~/tp.env`) y levantar Airflow
+   en la misma terminal:
+   ```bash
+   cd ~/Tp_grupo6_mlops && source .venv/bin/activate
+   set -a; source ~/tp.env; set +a
+   airflow api-server -D; airflow scheduler -D; airflow dag-processor -D
+   ```
+   Si se levantan sin las variables, las tareas fallan con `KeyError: 'PG_HOST'`.
+4. En Airflow, revisar que el DAG `adtech_recommendations` esté **despausado**. Con `catchup=True` corre solo los
+   días que faltan, de a uno (`max_active_runs=1`); esperar a que el del día esté en *success*.
+5. Revisar que el servicio de ECS tenga **1 tarea corriendo** y probar:
+   ```bash
+   URL=https://gr-21a60ed503cd45d0bc8de86d2e4403ed.ecs.us-east-2.on.aws
+   curl $URL/ready                                            # 200; si da 503, ver P14 o RDS apagada
+   curl $URL/stats/
+   curl $URL/recommendations/2WPF1NXECF3G6NUMWDO7/top_ctr      # la fecha del JSON tiene que ser la de hoy
+   curl -sI $URL/stats | grep -i location                      # https:// (P15, requiere la imagen v2)
+   ```
+6. Pasarle al corrector la URL de la API y la de Airflow (`http://<DNS público de la EC2>:8080`) con su usuario.
+
+## Después de la corrección
+
+- [ ] Avisarle a la cátedra que se puede desactivar la access key, y borrar `~/.aws/credentials` de la EC2 (P13).
+- [ ] Cerrar los puertos 22 y 8080 del security group de la EC2 (D23).
+- [ ] Bajar el servicio de ECS a 0 tareas o borrarlo.
+- [ ] Detener la EC2 y la RDS (o borrarlas, si la cátedra no las necesita más).
+- [ ] Revisar en *Billing* que no quede nada generando gastos.

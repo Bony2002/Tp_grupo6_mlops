@@ -1,111 +1,89 @@
-# TP Final MLOps — AdTech recommendations
+# TP Final MLOps — Recomendaciones para AdTech (Grupo 6)
 
-Nightly Airflow pipeline (EC2) → Postgres (RDS) → FastAPI (ECS Express Mode).
+Un pipeline nocturno en Airflow calcula dos modelos de recomendación por advertiser, los guarda en PostgreSQL
+y una API los sirve.
 
 ```
-S3 raw logs ──► FiltrarDatos ──► TopCTR ─────┐
-                     │                       ├──► DBWriting ──► RDS Postgres ──► API
-                     └─────────► TopProduct ─┘
+S3 (raw/) ──► FiltrarDatos ──► TopCTR ─────┐
+                   │                       ├──► DBWriting ──► RDS PostgreSQL ──► API
+                   └─────────► TopProduct ─┘
 ```
 
-## Live services (group 6)
+## Servicios en AWS
 
-- API: https://gr-21a60ed503cd45d0bc8de86d2e4403ed.ecs.us-east-2.on.aws/docs
-  (e.g. `/recommendations/2WPF1NXECF3G6NUMWDO7/top_ctr`, `/history/2WPF1NXECF3G6NUMWDO7/`, `/stats/`)
-- Airflow: `http://<EC2 public DNS>:8080` (the DNS changes each time the instance is started; credentials sent privately)
+- **API:** https://gr-21a60ed503cd45d0bc8de86d2e4403ed.ecs.us-east-2.on.aws/docs
+  (por ejemplo `/recommendations/2WPF1NXECF3G6NUMWDO7/top_ctr`, `/history/2WPF1NXECF3G6NUMWDO7/`, `/stats/`)
+- **Airflow:** `http://<DNS público de la EC2>:8080`. El DNS cambia cada vez que se enciende la instancia;
+  la dirección y el usuario se pasan por privado el día de la corrección.
 
-## Repo layout & owners
+## Dónde está cada cosa
 
-| Folder      | What                                              | Owner |
-|-------------|---------------------------------------------------|-------|
-| `db/`       | `schema.sql` (recommendations table)              | TBD   |
-| `pipeline/` | Airflow DAG + task logic (`dags/adtech/`)         | TBD   |
-| `api/`      | FastAPI app + Dockerfile + tests (see `api/README.md`) | TBD   |
-| `data/`     | Script that generates the raw CSVs (from the class notebook) | TBD |
-| `infra/`    | Setup notes for EC2 / RDS / S3 / ECS              | TBD   |
+| Archivo / carpeta | Qué hay |
+|---|---|
+| [`INFORME.md`](INFORME.md) | El informe: arquitectura, pasos principales, dificultades y limitaciones |
+| [`DECISIONES_Y_PROBLEMAS.md`](DECISIONES_Y_PROBLEMAS.md) | Cada decisión (D#) y cada problema (P#), en detalle |
+| [`infra/README.md`](infra/README.md) | Cómo se armó AWS, qué hacer el día de la corrección y qué apagar después |
+| `db/` | `schema.sql` (la tabla) e `init_db.py` (crea las bases y la tabla) |
+| `pipeline/` | El DAG de Airflow y sus tareas (`dags/adtech/`); `run_local.py` corre un día sin Airflow |
+| `api/` | La API (FastAPI), su Dockerfile y tests. Ver [`api/README.md`](api/README.md) y [`api/DEPLOY_AWS.md`](api/DEPLOY_AWS.md) |
+| `data/` | Script que genera los CSV crudos (los mismos que el notebook de la cátedra) |
 
-## Contracts (agree before changing!)
+## Contratos entre las partes
 
-Everything below is shared between parts. If you change one, tell the group.
+Las partes solo se comunican por estas tres cosas. Si se cambia alguna, hay que avisar al grupo.
 
-### 1. Database — `db/schema.sql`
+**1. La tabla** (`db/schema.sql`): `recommendations(date, advertiser_id, model, rank, product_id, score)`, una fila
+por producto recomendado. `model` es `top_ctr` o `top_product`. El pipeline escribe y la API solo lee.
 
-Table `recommendations(date, advertiser_id, model, rank, product_id, score)`,
-one row per recommended product. `model` is `'top_ctr'` or `'top_product'`.
-The pipeline writes it, the API only reads it.
+**2. Los archivos** en `DATA_ROOT`, que puede ser un bucket (`s3://grupo-6-2026-adtech`) o una carpeta local
+(`./data/local`):
 
-### 2. Files on S3 (or local disk) — `DATA_ROOT`
+| Ruta | La escribe | Columnas |
+|---|---|---|
+| `raw/advertiser_ids.csv` | se sube una vez | advertiser_id |
+| `raw/product_views.csv` | se sube una vez | advertiser_id, product_id, date |
+| `raw/ads_views.csv` | se sube una vez | advertiser_id, product_id, type, date |
+| `filtered/{fecha}/product_views.csv`, `filtered/{fecha}/ads_views.csv` | FiltrarDatos | las mismas que raw |
+| `models/{fecha}/top_ctr.csv`, `models/{fecha}/top_product.csv` | TopCTR, TopProduct | advertiser_id, product_id, score, rank |
 
-`DATA_ROOT` is either `s3://<bucket>` or a local folder like `./data/local`.
-pandas handles both (needs `s3fs` for S3).
+`{fecha}` es el día de la corrida (`AAAA-MM-DD`). `rank` va de 1 a 20 por advertiser.
 
-| Path                                         | Written by   | Columns |
-|----------------------------------------------|--------------|---------|
-| `raw/advertiser_ids.csv`                     | upload once  | advertiser_id |
-| `raw/product_views.csv`                      | upload once  | advertiser_id, product_id, date |
-| `raw/ads_views.csv`                          | upload once  | advertiser_id, product_id, type, date |
-| `filtered/{ds}/product_views.csv`            | FiltrarDatos | same as raw |
-| `filtered/{ds}/ads_views.csv`                | FiltrarDatos | same as raw |
-| `models/{ds}/top_ctr.csv`                    | TopCTR       | advertiser_id, product_id, score, rank |
-| `models/{ds}/top_product.csv`                | TopProduct   | advertiser_id, product_id, score, rank |
+**3. Las variables de entorno** (ver `.env.example`): `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, `PG_PASSWORD`
+(pipeline y API), `DATA_ROOT` (pipeline) y `PG_SSLMODE`, `API_DATE_POLICY`, `APP_TIMEZONE` (API).
+Se copia a `.env` y se completa. **`.env` nunca se sube al repo.**
 
-`{ds}` is the run date (`YYYY-MM-DD`). `rank` starts at 1, max 20 per advertiser.
+## Rutas de la API
 
-### 3. Environment variables — `.env.example`
+| Ruta | Devuelve |
+|---|---|
+| `/recommendations/<ADV>/<modelo>` | El top 20 de `top_ctr` o `top_product` (también acepta `TopCTR` / `TopProduct`) |
+| `/history/<ADV>/` | Los dos modelos de los últimos 7 días |
+| `/stats/` | Advertisers y filas por modelo, y cuántos productos comparten los dos modelos en cada advertiser |
+| `/health`, `/ready` | La API está viva / la API llega a la base |
 
-`PG_HOST, PG_PORT, PG_DB, PG_USER, PG_PASSWORD` (pipeline + API),
-`PG_SSLMODE, API_DATE_POLICY, APP_TIMEZONE` (API only), `DATA_ROOT` (pipeline).
-Copy to `.env` and fill in. **Never commit `.env`.**
+"Hoy" es el último día cargado (D21). Las tres rutas de datos aceptan `?as_of=AAAA-MM-DD` para pedir otro día.
 
-### 4. API endpoints
-
-| Route | Returns |
-|-------|---------|
-| `/recommendations/<ADV>/<model>` | top 20 of `top_ctr` or `top_product` (also `TopCTR` / `TopProduct`) |
-| `/history/<ADV>/` | both models for the last 7 days |
-| `/stats/` | advertisers and rows per model, and products shared by both models per advertiser |
-| `/health`, `/ready` | API up / API can reach the database |
-
-With `API_DATE_POLICY=latest` "today" is the latest day loaded (D16). The three data routes
-accept `?as_of=YYYY-MM-DD` to ask for a specific day. Details in `api/README.md`.
-
-## Local development (no AWS needed)
+## Probarlo en local (sin AWS)
 
 ```bash
-# 1. raw data
+# 1. Datos crudos
 pip install pandas
-python data/generate_data.py            # writes data/local/raw/*.csv
+python data/generate_data.py            # escribe data/local/raw/*.csv
 
-# 2. Postgres + API (needs Docker)
-docker compose up --build               # db on :5432 (schema auto-loaded), api on :8000
-open http://localhost:8000/docs
+# 2. Postgres + API (necesita Docker)
+docker compose up --build               # base en :5432 con la tabla creada, API en http://localhost:8000/docs
 
-# 3. pipeline tasks without Airflow (needs the PG_* vars from .env; --no-db skips the DB write)
+# 3. Un día del pipeline sin Airflow (necesita las variables PG_* del .env; --no-db no escribe en la base)
 cd pipeline && pip install -r requirements.txt
 DATA_ROOT=../data/local python run_local.py 2026-12-01
-# repeat for 7 consecutive days to fill /history/
+# repetirlo para 7 días seguidos para que /history/ tenga datos
 
-# 4. API tests (no database needed)
-cd api && pip install -r requirements-dev.txt && pytest
+# 4. Tests de la API (no necesitan base)
+cd api && pip install -r requirements-dev.txt && python -m pytest -q
 ```
 
-## Decisions & problems log
+## Fechas
 
-Every decision made because the enunciado is open-ended, and every tooling problem we hit
-(with its fix), goes in [`DECISIONES_Y_PROBLEMAS.md`](DECISIONES_Y_PROBLEMAS.md).
-It's the raw material for the report — add to it as you work.
-
-## Decisions still open (summary)
-
-- [x] Models use **only the day's logs** (`date == ds`). With ~1% clicks a day gives
-      ~1 product with CTR > 0 per advertiser; TopCTR breaks ties by impressions, then
-      product_id. Revisit if we want a rolling window / smoothing.
-- [ ] Airflow 3 `@daily`: the run triggered at 00:00 on day X has `ds = X` (not X-1 as in
-      Airflow 2). Fine with this synthetic data (all dates exist); mention in the report.
-- [x] `/stats/` contents: counts per model and products shared by both models (D20).
-- [x] Model names accepted in the URL: both `top_ctr` and `TopCTR`, case-insensitive (D3).
-
-## Deadlines
-
-- Repo + report: **Mon Dec 14, 23:59** (campus, "TP Final", one per group)
-- Services up for grading: **Thu Dec 17** — turn RDS/EC2/ECS off in between.
+- Entrega del repo y el informe: **lunes 14/12, 23:59** (campus, carpeta "TP Final", una por grupo).
+- Servicios encendidos para la corrección: **jueves 17/12**. Los pasos de ese día y cómo apagar todo
+  después están en [`infra/README.md`](infra/README.md).

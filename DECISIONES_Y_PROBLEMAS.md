@@ -165,7 +165,7 @@ Secrets Manager (ver `api/DEPLOY_AWS.md`), pero no hacía falta para el TP y el 
 ### Pendientes
 - [x] Contenido de `/stats/` (D20).
 - [x] `/history/`: desde la última fecha cargada (D16, D21).
-- [ ] ¿Ventana móvil o suavizado para TopCTR? (ver D4)
+- [ ] ¿Ventana móvil o suavizado para TopCTR? (ver D4 y P16)
 
 ---
 
@@ -259,9 +259,27 @@ group de las tareas de ECS (`default-grupo-6-2026-api-…`). Se aplica al instan
 **Detalle:** el servicio tiene dos security groups. El del balanceador recibe las visitas de internet; el de las tareas
 es el que habla con RDS, y es el que va en la regla.
 
-### Riesgos anticipados (todavía no ocurrieron)
+### P15 — `/stats` y `/history/<ADV>` sin barra final no respondían en ECS (2026-12-14)
+**Problema:** sin la `/` final, FastAPI redirige (307) a la ruta con barra, pero la redirección apuntaba a
+`http://…on.aws/stats/`. El balanceador de ECS Express solo atiende HTTPS, así que el navegador o `curl -L` quedaban
+esperando hasta el timeout. Con la barra (`/stats/`) andaba bien.
+**Causa:** el balanceador termina HTTPS y le pasa la request a uvicorn por HTTP, avisando el esquema original en el
+header `X-Forwarded-Proto: https`. uvicorn solo confía en ese header si viene de `127.0.0.1`; como viene del
+balanceador, lo ignora y arma la redirección con `http://`.
+**Solución:** en el `CMD` del `Dockerfile`, `--proxy-headers --forwarded-allow-ips "*"`. Es seguro porque al
+contenedor solo le llega tráfico a través del balanceador. Probado en local con el header: la redirección queda en
+`https://`. Hay que subir la imagen `v2` y actualizar el servicio (ver `api/DEPLOY_AWS.md`).
+
+### P16 — Medición: TopCTR con un solo día de datos (2026-12-14)
+**Observación (sobre los datos generados, del 8 al 14/12):** hay ~1,1 clicks por advertiser por día. El **31% de los
+clicks** cae en productos sin impresiones ese día, y D6 los descarta. En promedio, menos de 1 producto del top 20
+tiene CTR > 0; el resto del ranking sale del desempate por impresiones (D5), así que TopCTR termina siendo
+"los productos más mostrados". Con una ventana de 7 días no se pierde ningún click y cada advertiser tiene ~8
+productos con CTR > 0.
+**Estado:** pendiente (D4). Cambiar la ventana obliga a re-correr el backfill. Queda explicado en el informe como limitación.
+
+### Riesgos anticipados
 - **Arquitectura de la imagen:** las Mac con Apple Silicon construyen imágenes ARM; ECS corre x86 → error
   `exec format error`. Construir con `docker build --platform linux/amd64` (o construir en EC2).
 - **RAM de la t2.small (2 GB)** para Airflow 3 → agregar swap.
-- **Security groups:** RDS tiene que aceptar el puerto 5432 desde EC2 y desde el servicio de ECS.
-  La regla para EC2 la crea RDS sola (D17); la de ECS hay que agregarla a mano cuando exista el servicio.
+- ~~**Security groups:** RDS tiene que aceptar el puerto 5432 desde EC2 y desde el servicio de ECS.~~ Ocurrió: P14.
